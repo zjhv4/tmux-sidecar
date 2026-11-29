@@ -1,165 +1,135 @@
-# Tmux Sidecar (tmux-sidecar)
-
+# Tmux Sidecar (`tmux-sidecar`)
 
 https://github.com/user-attachments/assets/d7e3a640-6b22-48b6-a3d1-8fe70d10a0bc
 
+**Tmux Sidecar** is a native **Rust** [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that turns your local or SSH-attached `tmux` sessions into a reliable AI-native workspace.
 
+Built as a single zero-runtime binary on top of the official Rust MCP SDK (`rmcp`) and `tokio`.
 
-Tmux Sidecar is a [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that turns your terminal into an AI-native workspace. It allows AI agents to "sit" alongside you in your Tmux session, observing output and executing commands just like a pair programmer.
+---
 
-## The Sidecar Philosophy
+## Why Sidecar?
 
-Most AI coding tools require you to install heavy server components (Node.js, VS Code Server, etc.) on every machine you connect to. Tmux Sidecar takes a different approach: **Zero Infrastructure**.
+Most remote AI coding setups require installing Node.js, Python, or IDE servers on every host you touch. Tmux Sidecar takes a **Zero Remote Infrastructure** approach:
 
-### 1. Agent Anywhere (No Remote Server)
-Because this tool operates by manipulating Tmux locally, **it works on any server you can SSH into.**
-*   Connecting to a legacy production server? **It works.**
-*   Jumping through a bastion host? **It works.**
-*   Working in a container? **It works.**
+- **Works over any SSH / bastion / container**: The MCP server runs locally and drives whichever shell is live inside your `tmux` pane — legacy production boxes, jump hosts, Docker containers, or embedded devices.
+- **Reliable Command Execution**: Uses split-marker `printf` isolation (`__TS_S_*__` / `__TS_E_*_<code>__`) so terminal command echoes never trigger false positives. Handles multiline scripts, `#` comments, wrapped lines (`capture-pane -J`), `bash`/`zsh`/`sh`/`fish`/`csh`, automatic copy-mode exit, dead-pane detection, and partial output on timeout.
+- **Full Interactive Control**: Send literal text (`load-buffer` + `paste-buffer` for safe multiline delivery), raw keystrokes (`C-c`, `Escape`, `:wq`, `Up`), and terminal signals (`SIGINT`, `EOF`, `SIGTSTP`, `SIGQUIT`), plus alternate-screen capture for `vim`/`htop`/`less`.
+- **Smart Sentinel Watching**: `wait_for_output` diffs against a live `from_now` baseline so stale scrollback never causes false matches, supports `error_pattern` for fast failure detection, and returns surrounding context; `wait_for_idle` detects when streaming output settles.
+- **Context Locking**: Lock the agent to a verified pane (`set_active_target`) with automatic stale-lock detection if the pane closes.
 
-The Agent lives on your local machine (the "Sidecar") but controls the remote environment through the SSH stream in your Tmux pane. You get full AI capabilities without installing a single file on the remote server.
+---
 
-### 2. Context Locking (Laser Focus)
-Terminals are noisy. You might have logs scrolling in one pane, a monitor in another, and a shell in a third.
-Sidecar uses a **"Context Lock"** mechanism (`set_active_target`). Once locked, the Agent focuses exclusively on that specific pane (ID), ignoring the noise from other windows. It knows exactly where to type and exactly which output belongs to its command.
+## Installation
 
-### 3. The Sentinel (Smart Observation)
-Standard agents "fire and forget"—they run a command and hope for the best.
-Sidecar acts as a **Sentinel**. using `smart_wait`, it can execute a command (like `npm install` or `make build`) and then *watch* the stream. It waits for specific success signals ("Build Complete") or error patterns before waking up. It understands the *result*, not just the command.
+### From Source (Cargo)
 
-## Key Capabilities
-
-*   **Context Management**: Lock the agent to specific panes (`%1`, `%2`) for focused interaction.
-*   **Robust Execution**: Run commands with marker injection to guarantee output capture (even over SSH).
-*   **Layout Control**: Split panes, create windows, and organize your workspace dynamically.
-*   **Deep Inspection**: Read full pane history and snapshots to understand current state.
-
-## Prerequisites
-
-*   **Linux/macOS**
-*   **Tmux** installed and running
-*   **Python 3.10+**
-*   **[uv](https://github.com/astral-sh/uv)** (Recommended for installation and running)
-
-## Installation & Usage
-
-The easiest way to use `tmux-sidecar` is via `uv`. No cloning or manual installation is required.
-
-### Quick Start (The Easiest Way)
-
-Run the server instantly:
+Requires Rust 1.88+ and `tmux`:
 
 ```bash
-uv tool run tmux-sidecar
+cargo install --git https://github.com/zjhv4/tmux-sidecar.git
 ```
 
-### Configuration for MCP Clients
+Or build locally:
 
-Add this to your `claude_desktop_config.json` or equivalent:
+```bash
+git clone https://github.com/zjhv4/tmux-sidecar.git
+cd tmux-sidecar
+cargo build --release
+# Binary is at ./target/release/tmux-sidecar
+```
+
+### Prebuilt Binaries
+
+Download the latest release archive for Linux (`x86_64` / `aarch64`) or macOS (`x86_64` / `aarch64`) from [GitHub Releases](https://github.com/zjhv4/tmux-sidecar/releases) and place `tmux-sidecar` in your `PATH`.
+
+---
+
+## MCP Client Configuration
+
+Add `tmux-sidecar` to your MCP client configuration (Claude Desktop, Cursor, Claude Code, Antigravity, etc.):
 
 ```json
 {
   "mcpServers": {
     "tmux-sidecar": {
-      "command": "uv",
-      "args": ["tool", "run", "tmux-sidecar"]
+      "command": "tmux-sidecar",
+      "args": []
     }
   }
 }
 ```
 
-### Alternative: Install from GitHub
+### CLI Options
 
-If you prefer to run the absolute latest version from source:
+`tmux-sidecar` communicates over `stdio` (all logs are written strictly to `stderr`):
+
+| Flag | Env Var | Description |
+| :--- | :--- | :--- |
+| `-L, --socket <NAME>` | `TMUX_SIDECAR_SOCKET` | Target a specific tmux socket name (`tmux -L <name>`) |
+| `-S, --socket-path <PATH>` | `TMUX_SIDECAR_SOCKET_PATH` | Target an explicit tmux socket path (`tmux -S <path>`) |
+| `--tmux-bin <PATH>` | `TMUX_SIDECAR_BIN` | Custom `tmux` executable path (default: `tmux`) |
+| `--log-level <LEVEL>` | `TMUX_SIDECAR_LOG` | Log filter on stderr (`error`, `warn`, `info`, `debug`, `trace`) |
+
+---
+
+## Available MCP Tools (24)
+
+### Discovery & Context Locking
+| Tool | Description |
+| :--- | :--- |
+| `list_sessions` | List all running tmux sessions, window counts, and attached state. |
+| `list_windows` | List windows across all sessions or a specific session. |
+| `list_panes` | List panes with ID, target, title, command, cwd, size, active/dead/copy-mode flags, lock state, and optional preview. |
+| `set_active_target` | Validate a pane exists & is alive, then lock it as the default target. |
+| `get_active_target` | Inspect the locked target and detect if it became stale/closed. |
+| `clear_active_target` | Unlock the active target pane. |
+
+### Command Execution & Interactive Input
+| Tool | Description |
+| :--- | :--- |
+| `run_command` | Execute a command or multiline script with exit code, clean ANSI-stripped output, adaptive polling, and partial output on timeout (with optional `interrupt_on_timeout`). |
+| `send_text` | Send literal text without marker wrapping (uses `load-buffer` + `paste-buffer` for multiline/long payloads). |
+| `send_keys` | Send tmux keystrokes (e.g. `["Escape", ":q!", "Enter"]`, `["Up", "Enter"]`). |
+| `send_signal` | Send `SIGINT` (`C-c`), `EOF` (`C-d`), `SIGTSTP` (`C-z`), or `SIGQUIT` (`C-\`). |
+
+### Observation & Waiting
+| Tool | Description |
+| :--- | :--- |
+| `capture_pane` | Capture scrollback (`lines=0` for full history), optional ANSI retention, line unwrapping (`-J`), and alternate screen (`-a`). |
+| `wait_for_output` | Wait for a regex `pattern` (plus optional `error_pattern`) with `from_now` baseline diffing and surrounding context lines. |
+| `wait_for_idle` | Wait until pane output stops changing for `idle_ms` milliseconds. |
+| `clear_pane` | Send `C-l` and optionally clear tmux scrollback history. |
+
+### Session, Window & Pane Lifecycle
+| Tool | Description |
+| :--- | :--- |
+| `create_session` | Create a detached session (optional name, window name, cwd, command, `lock_target`). |
+| `kill_session` | Destroy a session. |
+| `create_window` | Create a window in a session (optional name, cwd, command, `lock_target`). |
+| `rename_window` | Rename a window safely. |
+| `kill_window` | Close a window. |
+| `split_pane` | Split horizontal (`-h`) or vertical (`-v`) with optional percentage (`1..99`), cwd, command, and `lock_target`. |
+| `resize_pane` | Resize a pane (`up`, `down`, `left`, `right`) by N cells. |
+| `select_layout` | Apply a preset layout (`even-horizontal`, `even-vertical`, `main-horizontal`, `main-vertical`, `tiled`). |
+| `rotate_window` | Rotate panes within a window. |
+| `kill_pane` | Kill a pane and auto-clear the active target lock if it was locked. |
+
+---
+
+## Development & Testing
 
 ```bash
-uv tool run git+https://github.com/Logic-H/tmux-sidecar.git
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
-
-## Usage Guide
-
-Once the server is running and connected to your AI assistant (e.g., Claude, Gemini), you can interact with Tmux using natural language.
-
-### 1. Discovery & Connection (The "Handshake")
-
-The first step is usually to find out what's running and "lock" onto a specific pane to work in.
-
-*   **User:** "Show me my running tmux sessions."
-*   **Tool:** `list_active_panes()`
-    *   Returns a list of panes with IDs (e.g., `%1`, `%2`), titles, and a preview of their content.
-*   **User:** "Connect to the 'backend' pane."
-*   **Tool:** `set_active_target(pane_id="%2")`
-    *   **Crucial Step:** This sets `%2` as the *default target*. Subsequent commands like `run_shell` will automatically execute here without needing the ID every time.
-
-### 2. Reliable Command Execution
-
-Unlike a standard terminal integration, this server uses a robust "explicit" execution mode. It injects markers to ensure it captures *exactly* the output of your command, complete with exit codes.
-
-*   **User:** "Check the git status."
-*   **Tool:** `run_shell(command="git status")`
-    *   *Requires a locked target.* Executes the command in the focused pane and returns the full output.
-
-*   **User:** "Run `ls -la` in the other window (pane %3)."
-*   **Tool:** `execute_in_pane_explicit(pane_id="%3", command="ls -la")`
-    *   Executes in a specific pane without changing the global lock.
-
-### 3. Smart Observation (Wait for Output)
-
-Perfect for long-running tasks like builds, server startups, or test runs.
-
-*   **User:** "Restart the server and let me know when it's ready."
-*   **Tool:** `run_shell(command="npm run start")` -> `smart_wait(pane_id="%2", pattern="Server listening on port")`
-    *   The AI will poll the pane content until the specific regex pattern appears, then notify you.
-
-### 4. Layout Management
-
-You can manipulate your workspace directly.
-
-*   **User:** "Split this window and run the monitor."
-*   **Tool:** `split_window(pane_id="%2", direction="horizontal")` -> `run_shell(...)`
-
-## Available Tools Reference
-
-### Core & Context
-*   `list_active_panes`: Lists all panes with a snapshot of their current state. **Use this first.**
-*   `set_active_target(pane_id)`: Sets the global focus. **Required for `run_shell`.**
-*   `get_current_status`: Checks which pane is currently locked.
-
-### Execution
-*   `run_shell(command)`: Runs a command in the *currently locked* pane. Blocks until finished.
-*   `execute_in_pane_explicit(pane_id, command)`: Runs a command in a specific pane.
-*   `send_keys(pane_id, keys)`: Sends raw keystrokes (e.g., `C-c`, `q`, `Up`) to control interactive apps (vim, top).
-
-### Observation
-*   `inspect_pane(pane_id)`: Reads the last N lines of a pane's history.
-*   `smart_wait(pane_id, pattern)`: Blocks execution until a regex pattern appears in the pane.
-
-### Session Management
-*   `create_session(name)`: Starts a new session.
-*   `create_window(target_session, name)`: Adds a window.
-*   `split_window(pane_id, direction)`: Splits horizontally (`-h`) or vertically (`-v`).
-*   `kill_pane(pane_id)` / `kill_window(target)`: Closes terminals.
-*   `rename_window` / `resize_pane` / `select_layout`: UI adjustments.
-
-
-## Development
-
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/Logic-H/tmux-sidecar.git
-    cd tmux-sidecar
-    ```
-
-2.  **Install dependencies:**
-    ```bash
-    uv sync
-    ```
-
-3.  **Run the test suite:**
-    ```bash
-    uv run test_suite.py
-    ```
+The test suite includes:
+- Unit tests for ANSI stripping, carriage-return progress-bar normalization, split-marker wrapping/extraction, and baseline diffing.
+- Stateful mock tmux engine tests covering pipe-containing titles, copy-mode exit, timeouts, `error_pattern`, idle detection, and stale locks.
+- End-to-end MCP JSON-RPC 2.0 protocol tests over duplex streams.
+- Live headless `tmux` integration tests (automatically run on Linux/macOS against an isolated `-L` socket).
 
 ## License
 
