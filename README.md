@@ -1,5 +1,9 @@
 # Tmux Sidecar (`tmux-sidecar`)
 
+[![CI](https://github.com/zjhv4/tmux-sidecar/actions/workflows/ci.yml/badge.svg)](https://github.com/zjhv4/tmux-sidecar/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange.svg)](Cargo.toml)
+
 https://github.com/user-attachments/assets/d7e3a640-6b22-48b6-a3d1-8fe70d10a0bc
 
 **Tmux Sidecar** is a native **Rust** [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server that turns your local or SSH-attached `tmux` sessions into a reliable AI-native workspace.
