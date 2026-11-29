@@ -119,7 +119,11 @@ pub fn extract_partial_output(captured: &str, run_id: &str) -> String {
 }
 
 fn trim_marker_boundary_newlines(raw: &str) -> String {
+    // Strip the newline emitted at the end of the start marker.
     let s = raw.strip_prefix('\n').unwrap_or(raw);
+    // Strip the leading newline emitted before the end marker.
+    let s = s.strip_suffix('\n').unwrap_or(s);
+    // Strip one standard trailing newline from newline-terminated command output (e.g. `echo`).
     let s = s.strip_suffix('\n').unwrap_or(s);
     s.to_string()
 }
@@ -304,16 +308,23 @@ mod tests {
     }
 
     #[test]
-    fn extracts_nonzero_exit_code_and_no_trailing_newline_output() {
+    fn extracts_nonzero_exit_code_and_handles_both_echo_and_printf_newlines() {
         let rid = "ff00aa11bb22";
-        let pane_dump = format!(
+        // `printf 'permission denied'` (no trailing newline) + end marker's leading `\n`
+        let printf_dump = format!(
             "__TS_S_{rid}__\n\
              permission denied\n\
              __TS_E_{rid}_126__\n"
         );
-        let (out, code) = extract_completed_output(&pane_dump, rid).expect("should match");
+        let (out, code) = extract_completed_output(&printf_dump, rid).expect("should match");
         assert_eq!(code, 126);
         assert_eq!(out, "permission denied");
+
+        // `echo boom` (emits its own `\n`) + end marker's leading `\n` -> double `\n` before end marker
+        let echo_dump = format!("__TS_S_{rid}__\nboom\n\n__TS_E_{rid}_42__\n");
+        let (out2, code2) = extract_completed_output(&echo_dump, rid).expect("should match");
+        assert_eq!(code2, 42);
+        assert_eq!(out2, "boom");
     }
 
     #[test]
